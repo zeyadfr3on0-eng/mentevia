@@ -1,41 +1,59 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import Scene from './Scene';
-import Chat from './Chat';
 import Crisis from './Crisis';
-import { D, OPT, next, text } from '../lib/engine';
+import Radar from './Radar';
+import { D, INFO, OPT, SKIP, CORE, EXTRA, dom, next, left, phase, text } from '../lib/engine';
 
 const mail = s => /\S+@\S+\.\S+/.test(s);
 const phoneOk = s => /^\+?[0-9\s-]{8,16}$/.test(s);
+const HEAD = ['مساحة', 'هادئة', 'لفهم', 'مشاعرك'];
+const RADAR = ['aband', 'rel', 'ident', 'imp', 'harm', 'mood', 'empty', 'anger', 'para', 'diss'];
 
 export default function Home() {
   const [step, setStep] = useState('intro');
   const [out, setOut] = useState(false);
+  const [stage, setStage] = useState(0);
+  const [fast, setFast] = useState(false);
   const [f, setF] = useState({ name: '', phone: '', email: '', age: '', guardian: '', consent: false });
+  const [touched, setTouched] = useState({});
   const [ans, setAns] = useState([]);
   const [pick, setPick] = useState(null);
   const [qOut, setQOut] = useState(false);
   const [note, setNote] = useState('');
   const [res, setRes] = useState(null);
   const [on, setOn] = useState(false);
+  const [open, setOpen] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const timers = useRef([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn, ms) => { timers.current.push(setTimeout(fn, ms)); };
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
-  useEffect(() => { if (step === 'done') { const t = setTimeout(() => setOn(true), 250); return () => clearTimeout(t); } setOn(false); }, [step]);
+  // مقدمة سينمائية: تنمو الشجرة ثم تظهر الكلمات واحدة واحدة ثم زر البدء
+  useEffect(() => {
+    let seen = false; try { seen = !!sessionStorage.getItem('mv_seen'); } catch (e) {}
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setStage(4); return; }
+    const t = seen ? [80, 400, 800, 1100] : [600, 1500, 3500, 4200];
+    t.forEach((ms, i) => later(() => setStage(i + 1), ms));
+    if (seen) setFast(true);
+  }, []);
+  useEffect(() => { if (stage === 4) try { sessionStorage.setItem('mv_seen', '1'); } catch (e) {} }, [stage]);
+  function skipIntro() { if (stage >= 4) return; setFast(true); setStage(4); window.dispatchEvent(new Event('mv:skip')); }
 
-  // انتقال سلس بين الخطوات: خروج ثم دخول
+  useEffect(() => { if (step === 'done') { const t = setTimeout(() => setOn(true), 300); return () => clearTimeout(t); } setOn(false); }, [step]);
+
   function go(s) { if (out) return; setOut(true); later(() => { setStep(s); setOut(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }, 240); }
 
   const age = parseInt(f.age, 10), group = age >= 18 ? 'adult' : age >= 12 ? 'teen' : 'child', minor = age < 18;
-  const valid = f.name.trim() && phoneOk(f.phone) && mail(f.email) && age > 0 && age < 100 && f.consent && (!minor || mail(f.guardian));
-  const cur = next(ans);
-  const crisis = ans.some(a => a.id.startsWith('harm') && a.v > 0);
+  const ok = { name: f.name.trim().length > 1, phone: phoneOk(f.phone), email: mail(f.email), age: age >= 12 && age < 100, guardian: !minor || mail(f.guardian) };
+  const valid = ok.name && ok.phone && ok.email && ok.age && ok.guardian && f.consent;
+  const cur = next(ans), ph = phase(ans);
+  const crisis = ans.some(a => dom(a.id) === 'harm' && a.v > 0);
+  const n = ans.length, prog = cur ? n / (n + left(ans) + (ph === 'ctx' ? 0 : 4)) : 1;
 
   function answer(v) {
-    if (pick !== null || qOut) return;
+    if (pick !== null || qOut || !cur) return;
     setPick(v);
     later(() => {
       setQOut(true);
@@ -43,9 +61,16 @@ export default function Home() {
         const a = [...ans, { id: cur, v }];
         setAns(a); setPick(null); setQOut(false);
         if (!next(a)) go('note');
-      }, 230);
-    }, 300);
+      }, 200);
+    }, 260);
   }
+  // اختصار لوحة المفاتيح: 1 إلى 4 للإجابة، 0 للتخطي
+  useEffect(() => {
+    if (step !== 'quiz') return;
+    const k = e => { if (/INPUT|TEXTAREA/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return; if (/^[1-4]$/.test(e.key)) answer(+e.key - 1); else if (e.key === '0') answer(SKIP); };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  });
+
   async function submit(again) {
     setBusy(true); setErr('');
     try {
@@ -56,60 +81,92 @@ export default function Home() {
     } catch (e) { setErr(e.message || 'تعذّر الإرسال، حاول مرة أخرى.'); }
     setBusy(false);
   }
+
   const C = 2 * Math.PI * 88;
-  const inp = (k, label, extra = {}) => <label className="field"><span>{label}</span><input value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} {...extra} /></label>;
+  const field = (k, label, extra = {}, msg) => (
+    <label className="field"><span>{label}</span>
+      <input value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} onBlur={() => setTouched({ ...touched, [k]: true })} aria-invalid={touched[k] && !ok[k] ? 'true' : undefined} {...extra} />
+      {touched[k] && !ok[k] && msg && <em className="err">{msg}</em>}
+    </label>);
   const cls = 'step' + (out ? ' out' : '');
+  const fin = step === 'intro' && stage >= 4;
 
   return (
     <>
       <Scene />
-      <main>
-        <a className="brand" href="/" aria-label="Mentevia - مينتيفيا">
-          <img src="/brand/mentevia-favicon.svg" alt="" /><b>mentevia</b><span>مينتيفيا</span>
-        </a>
+      <main className={step === 'intro' ? 'is-intro' : ''}>
+        {step !== 'intro' && (
+          <a className="brand" href="/" aria-label="Mentevia - مينتيفيا">
+            <img src="/brand/mentevia-favicon.svg" alt="" /><b>mentevia</b><span>مينتيفيا</span>
+          </a>)}
 
         {step === 'intro' && (
-          <section className={cls + ' hero'} key="intro">
-            <h1>مساحة هادئة<br />لفهم مشاعرك</h1>
-            <p className="lead">أسئلة لطيفة تتكيّف مع إجاباتك، لتساعدك على رؤية نفسك بوضوح. هذه خطوة أولى نحو الفهم، وليست تشخيصًا.</p>
-            <button className="btn" onClick={() => go('form')}>ابدأ رحلتك</button>
-            <small>تستغرق نحو خمس دقائق، ويمكنك التوقف في أي وقت.</small>
+          <section className={cls + ' hero' + (fast ? ' fast' : '')} key="intro" onClick={skipIntro}>
+            <div className={'mark' + (stage >= 1 ? ' in' : '')}><i className="halo" /><img src="/brand/mentevia-mark.svg" alt="Mentevia" /></div>
+            <p className={'wordmark' + (stage >= 1 ? ' in' : '')}><b>mentevia</b><span>مينتيفيا</span></p>
+            <h1 className={stage >= 2 ? 'in' : ''} aria-label="مساحة هادئة لفهم مشاعرك">
+              {HEAD.map((w, i) => <span key={w} className="w" style={{ '--i': i }} aria-hidden="true">{w}{i === 1 ? <br /> : ' '}</span>)}
+            </h1>
+            <p className={'lead' + (stage >= 3 ? ' in' : '')}>أسئلة لطيفة تتكيّف مع إجاباتك، لتساعدك على رؤية نفسك بوضوح. هذه خطوة أولى نحو الفهم، وليست تشخيصًا.</p>
+            <div className={'cta' + (fin ? ' in' : '')}>
+              <button className="btn big" tabIndex={fin ? 0 : -1} onClick={e => { e.stopPropagation(); go('form'); }}>ابدأ رحلتك</button>
+              <small>تستغرق نحو عشر دقائق، ويمكنك التوقف في أي وقت.</small>
+            </div>
+            {!fin && <button className="skip" onClick={skipIntro}>تخطّي</button>}
           </section>)}
 
         {step === 'form' && (
           <section className={cls + ' card'} key="form">
             <h2>قبل أن نبدأ</h2>
-            <p className="lead">نحتاج بيانات بسيطة كي يتمكن الأخصائي من التواصل معك عند الحاجة.</p>
-            {inp('name', 'الاسم', { type: 'text', autoComplete: 'name' })}
-            {inp('phone', 'رقم التواصل (واتساب أو اتصال)', { type: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx', autoComplete: 'tel' })}
-            {f.phone && !phoneOk(f.phone) && <p className="err" style={{ marginTop: -8, marginBottom: 12 }}>اكتب رقمًا صحيحًا من 8 إلى 16 رقمًا.</p>}
-            <label className="field"><span>البريد الإلكتروني</span><input type="email" dir="ltr" autoComplete="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></label>
-            {inp('age', 'العمر', { type: 'number', inputMode: 'numeric', min: 1, max: 99 })}
+            <p className="lead">نحتاج بيانات بسيطة كي يتمكن الأخصائي من التواصل معك عند الحاجة. بياناتك لا تُحفظ في أي قاعدة بيانات.</p>
+            {field('name', 'الاسم', { type: 'text', autoComplete: 'name' }, 'اكتب اسمك.')}
+            {field('phone', 'رقم التواصل (واتساب أو اتصال)', { type: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx', autoComplete: 'tel' }, 'اكتب رقمًا صحيحًا من 8 إلى 16 رقمًا.')}
+            {field('email', 'البريد الإلكتروني', { type: 'email', dir: 'ltr', autoComplete: 'email' }, 'اكتب بريدًا إلكترونيًا صحيحًا.')}
+            {field('age', 'العمر', { type: 'number', inputMode: 'numeric', min: 1, max: 99 })}
             {age > 0 && age < 12 && <p className="err">هذا الفحص غير مناسب لمن هم أقل من 12 سنة. إن كنت قلقًا على طفل، تواصل مع أخصائي نفسي للأطفال.</p>}
-            {minor && age >= 12 && inp('guardian', 'البريد الإلكتروني لولي الأمر (مطلوب لمن هم أقل من 18)', { type: 'email', dir: 'ltr' })}
-            <label className="check"><input type="checkbox" checked={f.consent} onChange={e => setF({ ...f, consent: e.target.checked })} /><span>أوافق على إرسال إجاباتي ونتيجتي إلى الأخصائي النفسي، وعلى أن يُنشأ لها ملخص آلي بالذكاء الاصطناعي، وأفهم أن هذا فحص مبدئي وليس تشخيصًا{minor ? '، وأن ولي أمري موافق على ذلك' : ''}.</span></label>
-            <div className="row"><button className="btn ghost" onClick={() => go('intro')}>رجوع</button><button className="btn" disabled={!valid || group === 'child'} onClick={() => go('quiz')}>متابعة</button></div>
+            {minor && age >= 12 && field('guardian', 'البريد الإلكتروني لولي الأمر (مطلوب لمن هم أقل من 18)', { type: 'email', dir: 'ltr' }, 'اكتب بريد ولي الأمر.')}
+            <label className="check"><input type="checkbox" checked={f.consent} onChange={e => setF({ ...f, consent: e.target.checked })} /><span>أوافق على إرسال إجاباتي ونتيجتي إلى الأخصائي النفسي، وأفهم أن هذا فحص مبدئي وليس تشخيصًا{minor ? '، وأن ولي أمري موافق على ذلك' : ''}.</span></label>
+            <div className="row"><button className="btn ghost" onClick={() => go('intro')}>رجوع</button><button className="btn" disabled={!valid} onClick={() => go('ready')}>متابعة</button></div>
+          </section>)}
+
+        {step === 'ready' && (
+          <section className={cls + ' card ready'} key="ready">
+            <h2>خذ لحظة قبل البدء</h2>
+            <div className="breath" aria-hidden="true"><i /><i /><span className="b-in">شهيق</span><span className="b-out">زفير</span></div>
+            <ul className="tips">
+              <li>لا توجد إجابة صحيحة أو خاطئة، أجب بما يشبهك فعلًا.</li>
+              <li>الأسئلة تتغيّر بحسب إجاباتك، فقد تطول أو تقصر.</li>
+              <li>يمكنك تخطي أي سؤال لا ترغب في الإجابة عنه.</li>
+              <li>اضغط 1 إلى 4 على لوحة المفاتيح للإجابة بسرعة.</li>
+            </ul>
+            <div className="row"><button className="btn ghost" onClick={() => go('form')}>رجوع</button><button className="btn" onClick={() => go('quiz')}>أنا جاهز</button></div>
           </section>)}
 
         {step === 'quiz' && cur && (
-          <section className={cls + ' card'} key="quiz">
-            <p className="cap">{ans.length < 5 ? 'فكّر في الفترة الماضية بشكل عام' : 'نكمل معك بما يناسب إجاباتك'}</p>
+          <section className={cls + ' card quiz'} key="quiz">
+            <div className="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(prog * 100)}><i style={{ transform: `scaleX(${prog})` }} /></div>
+            <p className="cap" key={ph + (ph === 'deep' ? dom(cur) : '')}>{ph === 'screen' ? 'فكّر في الفترة الماضية بشكل عام' : ph === 'deep' ? `نتعمّق قليلًا: ${D[dom(cur)]}` : 'عن خلفيتك، وكل الأسئلة هنا اختيارية'}</p>
             <div className={'qwrap' + (qOut ? ' out' : '')}>
-              <p className="q" key={cur}>{text(cur)}</p>
-              <div className="choices">{OPT.map((o, v) => <button key={v} className={'choice' + (pick === v ? ' on' : '')} onClick={() => answer(v)}>{o}</button>)}</div>
+              <p className="q" key={cur} id="qtext">{text(cur)}</p>
+              <div className="choices" role="radiogroup" aria-labelledby="qtext">
+                {OPT.map((o, v) => <button key={v} role="radio" aria-checked={pick === v} className={'choice' + (pick === v ? ' on' : '')} onClick={() => answer(v)}><i className={'dot d' + v} /><span>{o}</span><kbd>{v + 1}</kbd></button>)}
+              </div>
             </div>
             {crisis && <Crisis />}
-            <div className="row"><button className="btn ghost" disabled={!ans.length || pick !== null} onClick={() => setAns(ans.slice(0, -1))}>السؤال السابق</button><span className="hint">لا توجد إجابة صحيحة أو خاطئة</span></div>
+            <div className="row">
+              <button className="btn ghost" disabled={!ans.length || pick !== null} onClick={() => setAns(ans.slice(0, -1))}>السؤال السابق</button>
+              <button className="link" disabled={pick !== null} onClick={() => answer(SKIP)}>أفضّل ألا أجيب</button>
+            </div>
           </section>)}
 
         {step === 'note' && (
           <section className={cls + ' card'} key="note">
             <h2>هل لديك ما تودّ قوله؟</h2>
             <p className="lead">اختياري. اكتب بحرية أي شيء تحب أن يعرفه الأخصائي عنك.</p>
-            <textarea rows="5" value={note} onChange={e => setNote(e.target.value)} maxLength={2000} />
+            <textarea rows="5" value={note} onChange={e => setNote(e.target.value)} maxLength={2000} aria-label="ملاحظتك" />
             {crisis && <Crisis />}
             {err && <p className="err" role="alert">{err}</p>}
-            <div className="row"><button className="btn ghost" onClick={() => { setAns(ans.slice(0, -1)); go('quiz'); }}>رجوع</button><button className="btn" disabled={busy} onClick={() => submit()}>{busy ? 'جارٍ التحليل والإرسال…' : 'أرسل وأظهر نتيجتي'}</button></div>
+            <div className="row"><button className="btn ghost" onClick={() => { setAns(ans.slice(0, -1)); go('quiz'); }}>رجوع</button><button className="btn" disabled={busy} onClick={() => submit()}>{busy ? 'جارٍ الإرسال…' : 'أرسل وأظهر نتيجتي'}</button></div>
           </section>)}
 
         {step === 'done' && res && (
@@ -120,15 +177,29 @@ export default function Home() {
                 <circle cx="105" cy="105" r="88" stroke="rgba(255,255,255,.12)" /><circle cx="105" cy="105" r="88" stroke="url(#rg)" strokeDasharray={C} strokeDashoffset={on ? C * (1 - res.pct / 100) : C} /></svg>
               <div className="num" aria-label={`المؤشر العام ${res.pct}%`}>{res.pct}<small>%</small></div>
             </div>
-            <div className="bars">{Object.entries(res.dom).map(([k, v], i) => <div key={k} className="bar"><span>{D[k]}</span><b><i style={{ width: on ? `${Math.max(6, v * 100)}%` : 0, transitionDelay: `${i * 90}ms` }} /></b></div>)}</div>
-            <p>{res.message}</p>
-            {crisis && <Crisis />}
+            <p className="msg">{res.message}</p>
+            {(crisis || res.harm) && <Crisis />}
+            <h3>خريطة مشاعرك</h3>
+            <Radar keys={RADAR} values={res.dom} on={on} />
+            <h3>تفاصيل كل مجال</h3>
+            <p className="hint">اضغط على أي مجال لتعرف ما الذي يقيسه.</p>
+            <div className="doms">
+              {[...CORE.flat(), ...EXTRA].filter(d => res.dom[d] !== undefined).map((d, i) => {
+                const v = res.dom[d], o = open === d;
+                return (
+                  <div key={d} className={'dom' + (o ? ' open' : '')}>
+                    <button aria-expanded={o} onClick={() => setOpen(o ? null : d)}>
+                      <span>{D[d]}</span><b><i style={{ width: on ? `${Math.max(6, v * 100)}%` : 0, transitionDelay: `${i * 70}ms` }} /></b><em>{Math.round(v * 100)}%</em>
+                    </button>
+                    <div className="info" hidden={!o}><p>{INFO[d]}</p></div>
+                  </div>);
+              })}
+            </div>
             <p className="note">{res.emailed ? 'تم إرسال تقريرك إلى الأخصائي النفسي.' : 'لم يُرسل التقرير إلى الأخصائي بسبب خطأ تقني.'} هذه النتيجة فحص مبدئي فقط، والتشخيص يقرره أخصائي مؤهل.
               {!res.emailed && <button className="btn ghost" disabled={busy} onClick={() => submit(true)}>{busy ? 'جارٍ الإرسال…' : 'إعادة إرسال التقرير'}</button>}
               {err && <span className="err" role="alert" style={{ display: 'block' }}>{err}</span>}</p>
           </section>)}
       </main>
-      <Chat />
     </>
   );
 }

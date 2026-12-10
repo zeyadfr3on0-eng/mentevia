@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 /* ألوان الأغصان (فاتحة قليلًا لتظهر على الخلفية الداكنة) */
 const TRUNK = [112, 62, 102], TIP = [176, 108, 150];
 const mix = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = t => 1 - Math.pow(1 - t, 3);
 const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /* شجرة: الأطوال بوحدات نسبية (الجذع = 100) وتُضرب في مقياس الشاشة وقت الرسم */
@@ -42,6 +44,10 @@ export default function Scene() {
     const amb = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
     const spr = [sprite('#F6D3E0', '#DE8FAE', '#B04A74'), sprite('#FBE6EE', '#E7A8C0', '#C46489'), sprite('#FFF2F6', '#F3CFDD', '#E1A1B9')];
     let W = 0, H = 0, dpr = 1, trees = [], petals = [], raf = 0, last = 0, spawnT = 0;
+    /* نمو الشجرة عند الدخول: gt من 0 إلى 1 (أسرع لمن شاهد المقدمة في هذه الجلسة، وفوري مع تقليل الحركة) */
+    let seen = false; try { seen = !!sessionStorage.getItem('mv_seen'); } catch (e) {}
+    let gt = amb ? 0 : 1, gdur = seen ? 1500 : 4600;
+    const onSkip = () => { gdur = Math.min(gdur, 700); };
     const mouse = { x: -9999, y: -9999, px: -9999, py: -9999, speed: 0, on: false };
 
     function build() {
@@ -56,14 +62,15 @@ export default function Scene() {
         { x: W + 10, y: H * 0.1, a: -1.75, sc: (0.12 * H) / 100 * m, max: 5, seed: 5, R: R * 0.85 },
       ];
       if (wide) defs.push({ x: -10, y: H * 0.38, a: 1.45, sc: (0.09 * H) / 100, max: 4, seed: 9, R: R * 0.8 });
-      trees = defs.map(d => ({ ...d, root: makeBranch(rng(d.seed), 100, 15, 0, 0, d.max) }));
-      tips.length = 0; trees.forEach(t => collectTips(t.root, t));
+      trees = defs.map((d, i) => ({ ...d, delay: i * 0.07, gp: 1, root: makeBranch(rng(d.seed), 100, 15, 0, 0, d.max) }));
+      trees.forEach(t => { t.gp = clamp((gt - t.delay) / (1 - t.delay)); }); tips.length = 0; trees.forEach(t => collectTips(t.root, t));
     }
 
     /* ---------- فيزياء الأغصان ---------- */
     function step(b, x, y, pa, t, k, tr) {
       b.sx = x; b.sy = y;
-      const sc = tr.sc, a = pa + b.rel + b.off, L = b.len * sc;
+      const gr = ease(clamp(tr.gp * (tr.max + 1.4) - b.depth * 0.85)); b.g = gr;
+      const sc = tr.sc, a = pa + b.rel + b.off, L = b.len * sc * gr;
       const ex = x + Math.sin(a) * L, ey = y - Math.cos(a) * L;
       b.vel += amb * (Math.sin(t * 0.0008 + b.ph + x * 0.004) * 0.00045 * (1 + b.depth * 0.6) + Math.sin(t * 0.0003 + b.ph * 2) * 0.0003) * k;
       if (mouse.on) {
@@ -74,7 +81,7 @@ export default function Scene() {
         if (d < tr.R && d > 0.5) {
           const f = 1 - d / tr.R, tg = (dx / d) * Math.cos(a) + (dy / d) * Math.sin(a);
           b.vel += tg * f * f * (0.0065 + b.depth * 0.002) * (1 + Math.min(mouse.speed, 40) * 0.04) * k;
-          if (amb && b.bl && mouse.speed > 8 && Math.random() < 0.04 && petals.length < 40) spawn(ex, ey);
+          if (amb && b.bl && gt >= 1 && mouse.speed > 8 && Math.random() < 0.04 && petals.length < 40) spawn(ex, ey);
         }
       }
       b.vel -= b.off * 0.02 * k; b.vel *= Math.pow(0.93, k); b.off += b.vel * k;
@@ -83,7 +90,8 @@ export default function Scene() {
       for (const c of b.kids) step(c, ex, ey, a, t, k, tr);
     }
     function drawBranch(b, tr) {
-      const sc = tr.sc, w0 = b.w * sc, w1 = w0 * 0.74, dx = Math.sin(b.a), dy = -Math.cos(b.a), nx = -dy, ny = dx;
+      if (b.g < 0.01) return;
+      const sc = tr.sc, w0 = b.w * sc * Math.min(1, b.g * 1.6), w1 = w0 * 0.74, dx = Math.sin(b.a), dy = -Math.cos(b.a), nx = -dy, ny = dx;
       const cx = (b.sx + b.ex) / 2 + nx * b.curve * sc, cy = (b.sy + b.ey) / 2 + ny * b.curve * sc;
       const N = 6, L = [], R = [];
       for (let i = 0; i <= N; i++) {
@@ -103,8 +111,10 @@ export default function Scene() {
     }
     function drawBlossoms(b, tr, t) {
       if (b.bl) for (const o of b.bl) {
-        const r = o.r * tr.sc * 1.05 + 2, x = b.ex + o.dx * tr.sc + Math.sin(t * 0.0012 * amb + o.ph) * 1.6, y = b.ey + o.dy * tr.sc + Math.cos(t * 0.001 * amb + o.ph) * 1.2;
-        gb.globalAlpha = o.k === 2 ? 0.8 : 0.92;
+        const bf = ease(clamp((tr.gp - 0.62 - (o.ph / 6.28) * 0.22) / 0.2));
+        if (bf <= 0.01) continue;
+        const r = (o.r * tr.sc * 1.05 + 2) * bf, x = b.ex + o.dx * tr.sc + Math.sin(t * 0.0012 * amb + o.ph) * 1.6, y = b.ey + o.dy * tr.sc + Math.cos(t * 0.001 * amb + o.ph) * 1.2;
+        gb.globalAlpha = (o.k === 2 ? 0.8 : 0.92) * bf;
         gb.drawImage(spr[o.k], x - r, y - r, r * 2, r * 2);
       }
       for (const c of b.kids) drawBlossoms(c, tr, t);
@@ -141,11 +151,12 @@ export default function Scene() {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(now - (last || now), 50) || 16.7; last = now;
       const k = dt / 16.67;
+      if (gt < 1) { gt = Math.min(1, gt + dt / gdur); for (const tr of trees) tr.gp = clamp((gt - tr.delay) / (1 - tr.delay)); }
       mouse.speed *= Math.pow(0.9, k);
       paintTrees(now, k);
       gf.clearRect(0, 0, W, H);
       spawnT -= dt;
-      if (amb && spawnT <= 0 && petals.length < 18 && tips.length) { const [b] = tips[(Math.random() * tips.length) | 0]; spawn(b.ex, b.ey); spawnT = 1200 + Math.random() * 1800; }
+      if (amb && gt >= 1 && spawnT <= 0 && petals.length < 18 && tips.length) { const [b] = tips[(Math.random() * tips.length) | 0]; spawn(b.ex, b.ey); spawnT = 1200 + Math.random() * 1800; }
       paintPetals(now, k);
     }
 
@@ -164,13 +175,15 @@ export default function Scene() {
     const vis = () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else if (!raf) { last = 0; raf = requestAnimationFrame(loop); } };
 
     build();
+    for (const tr of trees) tr.gp = clamp((gt - tr.delay) / (1 - tr.delay));
+    addEventListener('mv:skip', onSkip);
     addEventListener('pointermove', move, { passive: true });
     document.documentElement.addEventListener('mouseleave', leave);
     addEventListener('resize', onResize); document.addEventListener('visibilitychange', vis);
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf); clearTimeout(rt); clearTimeout(tm);
-      removeEventListener('pointermove', move);
+      removeEventListener('pointermove', move); removeEventListener('mv:skip', onSkip);
       document.documentElement.removeEventListener('mouseleave', leave);
       removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', vis);
     };
