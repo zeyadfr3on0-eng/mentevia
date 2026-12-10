@@ -53,7 +53,16 @@ h3{font-weight:600;font-size:1.25rem;margin:28px 0 6px}
 .wordmark.in{opacity:1}
 .wordmark b{font:600 1.5rem/1 var(--f-latin);letter-spacing:.14em}
 .wordmark span{font:600 .9rem/1 var(--f-disp);color:var(--rose);padding-inline-start:10px;border-inline-start:1.5px solid #ee86a855}
-.hero h1{font-weight:700;font-size:clamp(2.7rem,11vw,4.6rem);line-height:1.3;min-height:2.6em}
+.titlebox{position:relative;width:100%;display:grid;place-items:center}
+.hero h1{font-weight:700;font-size:clamp(2.7rem,11vw,4.8rem);line-height:1.3;min-height:2.6em;grid-area:1/1}
+.ticker{grid-area:1/1;display:flex;flex-direction:column;align-items:center;gap:6px;opacity:0;pointer-events:none;transition:opacity .5s}
+.ticker.in{opacity:1}
+.ticker small{color:var(--mut);font-size:1rem}
+.ticker b{font:700 clamp(2.8rem,12vw,5rem)/1.2 var(--f-disp);color:var(--rose);animation:feel .35s var(--ease) both;text-shadow:0 0 40px #ee86a899}
+@keyframes feel{from{opacity:0;transform:translateY(22px) scale(.92);filter:blur(10px)}to{opacity:1;transform:none;filter:none}}
+.hero::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(460px circle at var(--mx,50%) var(--my,38%),#ee86a826,transparent 70%)}
+.hero h1.in .w{background:linear-gradient(100deg,#fff 30%,#ffc2d6 50%,#fff 70%) 100% 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 3.4s ease-in-out 1s 1 both}
+@keyframes shine{to{background-position:0 0}}
 .w{display:inline-block;opacity:0;filter:blur(12px);transform:translateY(18px);transition:opacity .9s var(--ease),filter .9s var(--ease),transform 1s var(--ease);transition-delay:calc(var(--i)*.3s)}
 .hero h1.in .w{opacity:1;filter:none;transform:none}
 .hero .lead{margin:20px auto 0;max-width:30rem;opacity:0;transform:translateY(12px);transition:opacity 1s var(--ease),transform 1s var(--ease)}
@@ -160,4 +169,4 @@ input::placeholder,textarea::placeholder{color:#9d849a}
 .note .btn{display:block;margin:12px auto 0;padding:10px 24px;font-size:.92rem}
 
 @media(max-width:480px){.dom button{grid-template-columns:104px 1fr 40px;gap:8px}.card{border-radius:20px}.rlab{font-size:10px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important;scroll-behavior:auto!important}.breath i,.btn.big{animation:none!important}.breath span.b-in{opacity:1}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.breath i,.btn.big{animation:none!important}.breath span.b-in{opacity:1}}

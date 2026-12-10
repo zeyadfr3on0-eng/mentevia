@@ -46,7 +46,7 @@ export default function Scene() {
     let W = 0, H = 0, dpr = 1, trees = [], petals = [], raf = 0, last = 0, spawnT = 0;
     /* نمو الشجرة عند الدخول: gt من 0 إلى 1 (أسرع لمن شاهد المقدمة في هذه الجلسة، وفوري مع تقليل الحركة) */
     let seen = false; try { seen = !!sessionStorage.getItem('mv_seen'); } catch (e) {}
-    let gt = amb ? 0 : 1, gdur = seen ? 1500 : 4600;
+    let gt = 0, gdur = seen ? 1500 : 4600;
     const onSkip = () => { gdur = Math.min(gdur, 700); };
     const mouse = { x: -9999, y: -9999, px: -9999, py: -9999, speed: 0, on: false };
 

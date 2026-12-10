@@ -8,12 +8,15 @@ import { D, INFO, OPT, SKIP, CORE, EXTRA, dom, next, left, phase, text } from '.
 const mail = s => /\S+@\S+\.\S+/.test(s);
 const phoneOk = s => /^\+?[0-9\s-]{8,16}$/.test(s);
 const HEAD = ['مساحة', 'هادئة', 'لفهم', 'مشاعرك'];
+const FEEL = ['الحب', 'الخوف', 'الغضب', 'الأمل', 'الوحدة', 'الفرح'];
 const RADAR = ['aband', 'rel', 'ident', 'imp', 'harm', 'mood', 'empty', 'anger', 'para', 'diss'];
 
 export default function Home() {
   const [step, setStep] = useState('intro');
   const [out, setOut] = useState(false);
   const [stage, setStage] = useState(0);
+  const [tk, setTk] = useState(0);
+  const hero = useRef(null);
   const [fast, setFast] = useState(false);
   const [f, setF] = useState({ name: '', phone: '', email: '', age: '', guardian: '', consent: false });
   const [touched, setTouched] = useState({});
@@ -30,16 +33,21 @@ export default function Home() {
   const later = (fn, ms) => { timers.current.push(setTimeout(fn, ms)); };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
-  // مقدمة سينمائية: تنمو الشجرة ثم تظهر الكلمات واحدة واحدة ثم زر البدء
+  // مقدمة سينمائية: الشجرة تنمو، مشاعر تتعاقب، ثم العنوان كلمة كلمة، ثم زر البدء (تعمل دائمًا ويمكن تخطيها)
   useEffect(() => {
     let seen = false; try { seen = !!sessionStorage.getItem('mv_seen'); } catch (e) {}
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setStage(4); return; }
-    const t = seen ? [80, 400, 800, 1100] : [600, 1500, 3500, 4200];
+    const t = seen ? [60, 200, 450, 800, 1100] : [400, 1100, 3300, 4800, 5400];
     t.forEach((ms, i) => later(() => setStage(i + 1), ms));
     if (seen) setFast(true);
   }, []);
-  useEffect(() => { if (stage === 4) try { sessionStorage.setItem('mv_seen', '1'); } catch (e) {} }, [stage]);
-  function skipIntro() { if (stage >= 4) return; setFast(true); setStage(4); window.dispatchEvent(new Event('mv:skip')); }
+  useEffect(() => {
+    if (stage !== 2 || fast) return;
+    setTk(0); const id = setInterval(() => setTk(x => Math.min(x + 1, FEEL.length - 1)), 350);
+    return () => clearInterval(id);
+  }, [stage, fast]);
+  useEffect(() => { if (stage === 5) try { sessionStorage.setItem('mv_seen', '1'); } catch (e) {} }, [stage]);
+  function skipIntro() { if (stage >= 5) return; setFast(true); setStage(5); window.dispatchEvent(new Event('mv:skip')); }
+  function glow(e) { const el = hero.current; if (el) { el.style.setProperty('--mx', e.clientX + 'px'); el.style.setProperty('--my', e.clientY + 'px'); } }
 
   useEffect(() => { if (step === 'done') { const t = setTimeout(() => setOn(true), 300); return () => clearTimeout(t); } setOn(false); }, [step]);
 
@@ -89,7 +97,7 @@ export default function Home() {
       {touched[k] && !ok[k] && msg && <em className="err">{msg}</em>}
     </label>);
   const cls = 'step' + (out ? ' out' : '');
-  const fin = step === 'intro' && stage >= 4;
+  const fin = step === 'intro' && stage >= 5;
 
   return (
     <>
@@ -101,13 +109,16 @@ export default function Home() {
           </a>)}
 
         {step === 'intro' && (
-          <section className={cls + ' hero' + (fast ? ' fast' : '')} key="intro" onClick={skipIntro}>
+          <section ref={hero} className={cls + ' hero' + (fast ? ' fast' : '')} key="intro" onClick={skipIntro} onPointerMove={glow}>
             <div className={'mark' + (stage >= 1 ? ' in' : '')}><i className="halo" /><img src="/brand/mentevia-mark.svg" alt="Mentevia" /></div>
             <p className={'wordmark' + (stage >= 1 ? ' in' : '')}><b>mentevia</b><span>مينتيفيا</span></p>
-            <h1 className={stage >= 2 ? 'in' : ''} aria-label="مساحة هادئة لفهم مشاعرك">
-              {HEAD.map((w, i) => <span key={w} className="w" style={{ '--i': i }} aria-hidden="true">{w}{i === 1 ? <br /> : ' '}</span>)}
-            </h1>
-            <p className={'lead' + (stage >= 3 ? ' in' : '')}>أسئلة لطيفة تتكيّف مع إجاباتك، لتساعدك على رؤية نفسك بوضوح. هذه خطوة أولى نحو الفهم، وليست تشخيصًا.</p>
+            <div className="titlebox">
+              <p className={'ticker' + (stage === 2 && !fast ? ' in' : '')} aria-hidden="true"><small>أحيانًا تتزاحم داخلنا مشاعر كثيرة</small><b key={tk}>{FEEL[tk]}</b></p>
+              <h1 className={stage >= 3 ? 'in' : ''} aria-label="مساحة هادئة لفهم مشاعرك">
+                {HEAD.map((w, i) => <span key={w} className="w" style={{ '--i': i }} aria-hidden="true">{w}{i === 1 ? <br /> : ' '}</span>)}
+              </h1>
+            </div>
+            <p className={'lead' + (stage >= 4 ? ' in' : '')}>أسئلة لطيفة تتكيّف مع إجاباتك، لتساعدك على رؤية نفسك بوضوح. هذه خطوة أولى نحو الفهم، وليست تشخيصًا.</p>
             <div className={'cta' + (fin ? ' in' : '')}>
               <button className="btn big" tabIndex={fin ? 0 : -1} onClick={e => { e.stopPropagation(); go('form'); }}>ابدأ رحلتك</button>
               <small>تستغرق نحو عشر دقائق، ويمكنك التوقف في أي وقت.</small>
